@@ -166,6 +166,14 @@ export class XauEngine {
     return okxGet<T>(path, bucket, critical)
   }
 
+  private async optionalSnapshot<T>(path: string, bucket: Parameters<typeof okxGet>[1]) {
+    try {
+      return { data: await this.get<T>(path, bucket, false), error: null as string | null }
+    } catch (err) {
+      return { data: [] as T[], error: err instanceof Error ? err.message : 'OKX request failed' }
+    }
+  }
+
   // ───────────────────────────── boot sequence ─────────────────────────────
 
   private async runBoot() {
@@ -184,31 +192,36 @@ export class XauEngine {
       const [time, instruments, oiSnap, recentTrades] = await Promise.all([
         this.get<{ ts: string }>('public/time', 'time'),
         this.get<{ instId: string; ctVal: string; tickSz: string; state: string; ctValCcy: string }>(`public/instruments?instType=SWAP&instId=${INST_ID}`, 'instruments'),
-        this.get<{ oiCcy: string; oiUsd: string; ts: string }>(`public/open-interest?instType=SWAP&instId=${INST_ID}`, 'open-interest'),
-        this.get<OkxTrade>(`market/trades?instId=${INST_ID}&limit=500`, 'trades'),
+        this.optionalSnapshot<{ oiCcy: string; oiUsd: string; ts: string }>(`public/open-interest?instType=SWAP&instId=${INST_ID}`, 'open-interest'),
+        this.optionalSnapshot<OkxTrade>(`market/trades?instId=${INST_ID}&limit=500`, 'trades'),
       ])
       const rtt = Date.now() - sent
-      this.clockOffsetMs = Number.parseInt(time[0].ts, 10) - Math.round(sent + rtt / 2)
+      const serverTime = Number.parseInt(time[0]?.ts ?? '', 10)
+      if (!Number.isFinite(serverTime)) throw new Error('OKX server time unavailable')
+      this.clockOffsetMs = serverTime - Math.round(sent + rtt / 2)
       const inst = instruments.find(i => i.instId === INST_ID)
-      if (!inst || !(Number.parseFloat(inst.ctVal) > 0)) throw new Error('XAU-USDT-SWAP contract specification unavailable')
+      if (!inst || !(Number.parseFloat(inst.ctVal) > 0) || !(Number.parseFloat(inst.tickSz) > 0)) throw new Error('XAU-USDT-SWAP contract specification unavailable')
       this.ctVal = Number.parseFloat(inst.ctVal)
       this.tickSz = Number.parseFloat(inst.tickSz)
-      if (oiSnap[0]) this.applyOi(oiSnap[0], 'rest')
-      this.setStep(1, 'done', `ctVal ${this.ctVal} XAU · clock offset ${this.clockOffsetMs}ms`)
+      if (oiSnap.data[0]) this.applyOi(oiSnap.data[0], 'rest')
+      const optionalGaps = [oiSnap.error && 'OI awaiting WebSocket', recentTrades.error && 'tick trades awaiting WebSocket'].filter(Boolean)
+      this.setStep(1, 'done', `ctVal ${this.ctVal} XAU · clock offset ${this.clockOffsetMs}ms${optionalGaps.length ? ` · ${optionalGaps.join(' · ')}` : ''}`)
 
       // Step 2 (t = 300ms)
       await sleep(Math.max(0, 300 - (Date.now() - t0)))
       this.setStep(2, 'running')
       const [candleSets, historyTrades] = await Promise.all([
         Promise.all(TFS.map(tf => this.fetchCandles(tf))),
-        this.fetchHistoryTrades(recentTrades),
+        this.fetchHistoryTrades(recentTrades.data)
+          .then(data => ({ data, unavailable: false }))
+          .catch(() => ({ data: [] as OkxTrade[], unavailable: true })),
       ])
       TFS.forEach((tf, i) => { this.bars[tf] = candleSets[i] })
-      this.setStep(2, 'done', TFS.map(tf => `${tf}:${this.bars[tf].length}`).join(' · '))
+      this.setStep(2, 'done', `${TFS.map(tf => `${tf}:${this.bars[tf].length}`).join(' · ')}${historyTrades.unavailable ? ' · historical trades unavailable (live stream only)' : ''}`)
 
       // Step 3: Solution A
       this.setStep(3, 'running')
-      this.hydrateSolutionA([...recentTrades, ...historyTrades])
+      this.hydrateSolutionA([...recentTrades.data, ...historyTrades.data])
       this.setStep(3, 'done', `${this.stats.tickBackfill} ticks · ${this.stats.tickExact} tick-exact 1m · ${this.stats.ringBars} cached 1m`)
 
       // Step 4

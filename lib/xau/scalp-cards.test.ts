@@ -174,3 +174,29 @@ test('OKX WebSocket connections prefer the recommended 443 endpoint', () => {
   assert.equal(WS_URLS.business[0], 'wss://ws.okx.com/ws/v5/business')
   assert.equal(WS_URLS.public[0], 'wss://ws.okx.com/ws/v5/public')
 })
+
+test('Step 1 continues when optional OKX OI and trade snapshots time out', async () => {
+  const engine = new XauEngine() as any
+  engine.business.start = () => {}
+  engine.public.start = () => {}
+  engine.get = async (path: string) => {
+    if (path === 'public/time') return [{ ts: String(Date.now()) }]
+    if (path.startsWith('public/instruments')) return [{ instId: 'XAU-USDT-SWAP', ctVal: '0.001', tickSz: '0.1' }]
+    throw new Error(`OKX request timeout on ${path.split('?')[0]}`)
+  }
+  engine.fetchCandles = async () => []
+  engine.fetchHistoryTrades = async () => { throw new Error('OKX request timeout on market/history-trades') }
+  engine.hydrateSolutionA = () => {}
+  engine.restoreLocks = () => 0
+  engine.recompute = () => {}
+  engine.startTimers = () => {}
+  await engine.runBoot()
+  assert.equal(engine.hydrated, true)
+  assert.equal(engine.error, null)
+  assert.equal(engine.tickSz, 0.1)
+  assert.equal(engine.boot[1].status, 'done')
+  assert.match(engine.boot[1].detail, /OI awaiting WebSocket/)
+  assert.match(engine.boot[1].detail, /tick trades awaiting WebSocket/)
+  assert.match(engine.boot[2].detail, /historical trades unavailable/)
+  engine.stop()
+})
