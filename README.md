@@ -43,8 +43,8 @@ machine), `orderflow.ts`, `indicators.ts` (non-drifting two-state EMA/ATR/RSI), 
 Clone and run the exact same terminal:
 
 ```bash
-git clone https://github.com/sinomsingh7-hash/hoawersdtyjj.git
-cd hoawersdtyjj
+git clone https://github.com/adarshyadav56700-ctrl/xau-usdt-scalping-terminal.git
+cd xau-usdt-scalping-terminal
 
 # pnpm (recommended — the repo ships a pnpm-lock.yaml)
 corepack enable
