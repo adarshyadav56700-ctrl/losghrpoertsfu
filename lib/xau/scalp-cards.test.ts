@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { ScalpCardView } from '../../components/terminal/scalp-card'
 import { TFS, TF_MS, type Tf } from './constants'
 import { lastClosedIndex } from './candle-intel'
 import { emptyConfluence } from './confluence'
@@ -142,4 +145,17 @@ test('short-side levels are tick-valid and ideal touch requires bid reaching the
   f.bbo.bid = sig.ideal_entry
   updateAll8ScalpTradeCards(f)
   assert.equal(f.cards['1m'].ideal_state, 'TOUCHED')
+})
+
+test('neutral cards show no setup instead of syncing for unavailable preview levels', () => {
+  const card = emptyCard('5m')
+  card.lock_state = 'SCANNING'
+  card.closed_dir = 'NEUTRAL'
+  card.closed_agreement_pct = 10.5
+  const neutral = renderToStaticMarkup(createElement(ScalpCardView, { card, nowMs: base }))
+  assert.equal((neutral.match(/NO SETUP/g) ?? []).length, 6)
+  assert.match(neutral, /10\.5%/)
+  const syncing = renderToStaticMarkup(createElement(ScalpCardView, { card: emptyCard('5m'), nowMs: base }))
+  assert.equal((syncing.match(/NO SETUP/g) ?? []).length, 0)
+  assert.equal((syncing.match(/SYNCING\.\.\./g) ?? []).length >= 6, true)
 })

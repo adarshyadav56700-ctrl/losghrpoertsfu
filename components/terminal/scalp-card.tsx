@@ -76,10 +76,10 @@ function AgreementMeter({ card, large }: { card: Card; large?: boolean }) {
   </div>
 }
 
-function Level({ label, value, tint, hit, muted, note }: { label: string; value: number | null | undefined; tint?: string; hit?: boolean; muted?: boolean; note?: ReactNode }) {
+function Level({ label, value, tint, hit, muted, note, missingLabel }: { label: string; value: number | null | undefined; tint?: string; hit?: boolean; muted?: boolean; note?: ReactNode; missingLabel?: string }) {
   return <div className="flex items-center justify-between gap-2 py-1 text-[10px]">
     <span className="flex min-w-0 items-center gap-1 text-muted-foreground">{hit && <Check className="size-3 shrink-0 text-positive" aria-label="hit" />}<span className="truncate">{label}</span>{note}</span>
-    <span className={cn('font-mono tabular-nums', tint, muted && 'opacity-60')}>{px(value)}</span>
+    <span className={cn('font-mono tabular-nums', tint, muted && 'opacity-60')}>{missingLabel && (value == null || !Number.isFinite(value) || value <= 0) ? missingLabel : px(value)}</span>
   </div>
 }
 
@@ -99,6 +99,7 @@ export function ScalpCardView({ card, nowMs, active, onSelect, large }: { card: 
   const cfg = SCALP_CARD_CONFIG[card.tf]
   const sig = card.locked_signal
   const pv = card.preview
+  const missingPreview = !pv && card.closed_dir === 'NEUTRAL' ? 'NO SETUP' : undefined
   const ci = card.close_intel
   const left = card.next_close_ms && nowMs ? Math.max(0, Math.floor((card.next_close_ms - nowMs) / 1000)) : null
   const countdown = left === null ? '—' : left >= 3600 ? `${Math.floor(left / 3600)}h ${String(Math.floor((left % 3600) / 60)).padStart(2, '0')}m` : `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`
@@ -129,12 +130,12 @@ export function ScalpCardView({ card, nowMs, active, onSelect, large }: { card: 
         <div className="flex justify-between pt-0.5 font-mono text-[9px] text-muted-foreground"><span>R:R @ ideal</span><span>TP1 {sig.rr_tp1_ideal.toFixed(2)} · TP3 {sig.rr_tp3_ideal.toFixed(2)}</span></div>
       </> : <>
         <div className="flex items-center justify-between py-1 text-[8px] tracking-wider text-muted-foreground"><span>PREVIEW · LOCKS ONLY ON CLOSE</span><span className="font-mono text-primary">{countdown}</span></div>
-        <Level label="Entry" value={pv?.entry} muted />
-        <Level label={`Ideal entry${pv ? ` · ${IDEAL_SOURCE[pv.ideal_source]}` : ''}`} value={pv?.ideal} muted />
-        <Level label="Stop loss" value={pv?.sl} muted />
-        <Level label={`Target 1 (${cfg.tp1_r.toFixed(1)}R)`} value={pv?.tp1} muted />
-        <Level label={`Target 2 (${cfg.tp2_r.toFixed(1)}R)`} value={pv?.tp2} muted />
-        <Level label={`Target 3 (${cfg.tp3_r.toFixed(1)}R)`} value={pv?.tp3} muted />
+        <Level label="Entry" value={pv?.entry} muted missingLabel={missingPreview} />
+        <Level label={`Ideal entry${pv ? ` · ${IDEAL_SOURCE[pv.ideal_source]}` : ''}`} value={pv?.ideal} muted missingLabel={missingPreview} />
+        <Level label="Stop loss" value={pv?.sl} muted missingLabel={missingPreview} />
+        <Level label={`Target 1 (${cfg.tp1_r.toFixed(1)}R)`} value={pv?.tp1} muted missingLabel={missingPreview} />
+        <Level label={`Target 2 (${cfg.tp2_r.toFixed(1)}R)`} value={pv?.tp2} muted missingLabel={missingPreview} />
+        <Level label={`Target 3 (${cfg.tp3_r.toFixed(1)}R)`} value={pv?.tp3} muted missingLabel={missingPreview} />
       </>}
     </div>
     <Gates card={card} large={large} />
