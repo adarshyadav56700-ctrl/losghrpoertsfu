@@ -13,7 +13,7 @@ export function CloseIntelPanel({ cards, active, onSelect }: { cards: Record<Tf,
       <table className="w-full text-[10px]">
         <caption className="sr-only">Anatomy of the last closed candle on each timeframe</caption>
         <thead><tr className="border-b border-border text-[9px] text-muted-foreground">
-          {['TF', 'Closed', 'Pattern', 'Score', 'CLV', 'Body', 'Wick ↑/↓', 'Vol×', 'Δ', 'EMA', 'Break'].map((h, i) => <th key={h} scope="col" className={cn('py-2 font-normal', i === 0 ? 'px-4 text-left' : i < 3 ? 'text-left' : 'text-right', i === 10 && 'pr-4')}>{h}</th>)}
+          {['TF', 'Closed UTC', 'Pattern', 'Score', 'CLV', 'Body', 'Wick ↑/↓', 'Vol×', 'Δ', 'EMA', 'Break'].map((h, i) => <th key={h} scope="col" className={cn('py-2 font-normal', i === 0 ? 'px-4 text-left' : i < 3 ? 'text-left' : 'text-right', i === 10 && 'pr-4')}>{h}</th>)}
         </tr></thead>
         <tbody>
           {TFS.map(tf => {
@@ -21,7 +21,7 @@ export function CloseIntelPanel({ cards, active, onSelect }: { cards: Record<Tf,
             return <tr key={tf} onClick={() => onSelect(tf)} className={cn('cursor-pointer border-b border-border/60 font-mono last:border-0 hover:bg-muted/30', active === tf && 'bg-primary/5')}>
               <th scope="row" className={cn('px-4 py-1.5 text-left font-semibold', active === tf ? 'text-primary' : '')}>{TF_LABEL[tf]}</th>
               {ci ? <>
-                <td className="py-1.5 text-muted-foreground">{utcTime(ci.bar_ts, false)}</td>
+                <td className="py-1.5 text-muted-foreground">{utcTime(ci.close_time_ms, false)}</td>
                 <td className={cn('py-1.5', dirTone(ci.pattern.startsWith('BULL') ? 'LONG' : ci.pattern.startsWith('BEAR') ? 'SHORT' : ''))}>{ci.pattern.replace('_', ' ')}</td>
                 <td className={cn('py-1.5 text-right', dirTone(ci.dir))}>{ci.dir === 'LONG' ? 'L' : ci.dir === 'SHORT' ? 'S' : '—'} {ci.score.toFixed(0)}</td>
                 <td className={cn('py-1.5 text-right', ci.clv > 0 ? 'text-positive' : ci.clv < 0 ? 'text-negative' : '')}>{num(ci.clv, 2, true)}</td>

@@ -3,8 +3,9 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ScalpCardView } from '../../components/terminal/scalp-card'
+import { CloseIntelPanel } from '../../components/terminal/candle-intel-panel'
 import { TFS, TF_MS, type Tf } from './constants'
-import { lastClosedIndex } from './candle-intel'
+import { emptyCloseIntel, lastClosedIndex } from './candle-intel'
 import { emptyConfluence } from './confluence'
 import { initIndicators } from './indicators'
 import { XauEngine } from './engine'
@@ -158,4 +159,13 @@ test('neutral cards show no setup instead of syncing for unavailable preview lev
   const syncing = renderToStaticMarkup(createElement(ScalpCardView, { card: emptyCard('5m'), nowMs: base }))
   assert.equal((syncing.match(/NO SETUP/g) ?? []).length, 0)
   assert.equal((syncing.match(/SYNCING\.\.\./g) ?? []).length >= 6, true)
+})
+
+test('Close Intel labels the confirmed candle end time in UTC', () => {
+  const cards = Object.fromEntries(TFS.map(tf => [tf, emptyCard(tf)])) as Record<Tf, ScalpCard>
+  cards['1m'].close_intel = { ...emptyCloseIntel(), ready: true, bar_ts: Date.UTC(2026, 11, 25, 15, 32), close_time_ms: Date.UTC(2026, 11, 25, 15, 33) }
+  const html = renderToStaticMarkup(createElement(CloseIntelPanel, { cards, active: '1m', onSelect: () => {} }))
+  assert.match(html, /Closed UTC/)
+  assert.match(html, /15:33/)
+  assert.doesNotMatch(html, /15:32/)
 })
