@@ -3,10 +3,10 @@ export const INST_ID = 'XAU-USDT-SWAP'
 export const INDEX_ID = 'XAU-USDT'
 export const REST_BASE = 'https://www.okx.com/api/v5'
 
-// OKX retires port 8443 in favour of 443; the spec URI stays primary and 443 is the automatic fallback.
+// Prefer OKX port 443; retain 8443 as a temporary fallback while it remains available.
 export const WS_URLS = {
-  business: ['wss://ws.okx.com:8443/ws/v5/business', 'wss://ws.okx.com/ws/v5/business'],
-  public: ['wss://ws.okx.com:8443/ws/v5/public', 'wss://ws.okx.com/ws/v5/public'],
+  business: ['wss://ws.okx.com/ws/v5/business', 'wss://ws.okx.com:8443/ws/v5/business'],
+  public: ['wss://ws.okx.com/ws/v5/public', 'wss://ws.okx.com:8443/ws/v5/public'],
 } as const
 
 export const TFS = ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h'] as const

@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ScalpCardView } from '../../components/terminal/scalp-card'
 import { CloseIntelPanel } from '../../components/terminal/candle-intel-panel'
-import { TFS, TF_MS, type Tf } from './constants'
+import { TFS, TF_MS, WS_URLS, type Tf } from './constants'
 import { emptyCloseIntel, lastClosedIndex } from './candle-intel'
 import { emptyConfluence } from './confluence'
 import { initIndicators } from './indicators'
@@ -168,4 +168,9 @@ test('Close Intel labels the confirmed candle end time in UTC', () => {
   assert.match(html, /Closed UTC/)
   assert.match(html, /15:33/)
   assert.doesNotMatch(html, /15:32/)
+})
+
+test('OKX WebSocket connections prefer the recommended 443 endpoint', () => {
+  assert.equal(WS_URLS.business[0], 'wss://ws.okx.com/ws/v5/business')
+  assert.equal(WS_URLS.public[0], 'wss://ws.okx.com/ws/v5/public')
 })

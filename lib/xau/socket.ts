@@ -82,7 +82,7 @@ export class OkxSocket {
       this.state = 'closed'
       this.opts.onClose()
       if (this.stopped) return
-      // Alternate between the 8443 spec URI and the 443 endpoint OKX is migrating to.
+      // Retry on the alternate OKX port if the primary connection fails.
       if (!this.openedOnce || this.failures > 0) this.urlIndex++
       const backoff = Math.min(30_000, 1000 * 2 ** this.failures++)
       this.reconnects++
