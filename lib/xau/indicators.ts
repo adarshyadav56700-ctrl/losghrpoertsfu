@@ -58,8 +58,8 @@ export function projectLive(s: IndicatorState, live: XBar | undefined) {
 
 export function initIndicators(bars: XBar[]): IndicatorState {
   const s = emptyIndicators()
-  for (const bar of bars.slice(0, -1)) commitClosedBar(s, bar)
-  projectLive(s, bars.at(-1))
+  for (const bar of bars) if (bar.is_closed) commitClosedBar(s, bar)
+  if (!bars.at(-1)?.is_closed) projectLive(s, bars.at(-1))
   return s
 }
 

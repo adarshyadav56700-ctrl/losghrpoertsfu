@@ -51,7 +51,7 @@ export function loadLocks(nowMs: number): Store {
     if (!c?.locked_signal || !verifySeal(c.locked_signal)) continue
     const maxAge = (SCALP_CARD_CONFIG[tf].max_hold_bars + 1) * TF_MS[tf]
     if (nowMs - c.locked_signal.locked_bar_ts > maxAge) continue
-    out.cards[tf] = { ...c, locked_signal: deepFreeze(c.locked_signal) }
+    out.cards[tf] = { ...c, ideal_state: c.ideal_state === ('FILLED' as IdealState) ? 'TOUCHED' : c.ideal_state, locked_signal: deepFreeze(c.locked_signal) }
   }
   out.history.forEach(h => deepFreeze(h.signal))
   return out

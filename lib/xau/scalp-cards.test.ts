@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { TFS, TF_MS, type Tf } from './constants'
+import { lastClosedIndex } from './candle-intel'
+import { emptyConfluence } from './confluence'
+import { initIndicators } from './indicators'
+import { XauEngine } from './engine'
+import { emptyCard, updateAll8ScalpTradeCards } from './scalp-cards'
+import type { FeedStatus, IndicatorState, ScalpCard, XBar } from './types'
+
+const base = 1_800_000_000_000
+const bar = (ts: number, closed: boolean, open = 100, close = 101): XBar => ({
+  ts, open, close, high: Math.max(open, close) + 0.1, low: Math.min(open, close) - 0.1,
+  volume: 100, quote_vol: 10000, close_ts: ts + 60_000, is_closed: closed,
+  trades: 20, buy_vol: 80, sell_vol: 20, delta: 60,
+})
+function fixture() {
+  const nowMs = base + 60 * TF_MS['4h'] + 1000
+  const bars = Object.fromEntries(TFS.map(tf => [tf, Array.from({ length: 60 }, (_, i) =>
+    bar(nowMs - (60 - i) * TF_MS[tf] - 1000, true)).concat(bar(nowMs - 1000, false))])) as Record<Tf, XBar[]>
+  // Align every last close with this evaluation time, independently of timeframe.
+  for (const tf of TFS) {
+    bars[tf][59].ts = nowMs - TF_MS[tf] - 1000
+    bars[tf][60].ts = nowMs - 1000
+  }
+  const ind = Object.fromEntries(TFS.map(tf => [tf, initIndicators(bars[tf])])) as Record<Tf, IndicatorState>
+  const cards = Object.fromEntries(TFS.map(tf => [tf, emptyCard(tf)])) as Record<Tf, ScalpCard>
+  const confluence = emptyConfluence()
+  confluence.utc_vwap = 100
+  return { bars, ind, cards, confluence, history: [], bbo: { bid: 100.9, ask: 101, bid_qty: 10, ask_qty: 10, spread: 0.1, ts: nowMs }, feedStatus: 'LIVE' as FeedStatus, nowMs, tickSz: 0.1 }
+}
+
+test('last confirmed index skips forming bars; indicators never commit an unconfirmed last bar', () => {
+  const bars = Array.from({ length: 55 }, (_, i) => bar(base + i * 60_000, true))
+  const ind = initIndicators(bars)
+  bars.push(bar(base + 55 * 60_000, false, 100, 900))
+  assert.equal(lastClosedIndex(bars), 54)
+  assert.equal(initIndicators(bars).count, ind.count)
+  assert.equal(initIndicators(bars).ema20, ind.ema20)
+  assert.equal(lastClosedIndex([bar(base, false)]), -1)
+})
+
+test('locked levels remain immutable and valid on OKX tick grid when forming price reverses', () => {
+  const f = fixture()
+  updateAll8ScalpTradeCards(f)
+  const sig = f.cards['1m'].locked_signal
+  assert.ok(sig, f.cards['1m'].last_eval_note)
+  assert.ok(sig.ideal_entry < sig.entry_price && sig.ideal_entry > sig.initial_sl)
+  assert.ok(sig.tp1_price > sig.entry_price)
+  for (const level of [sig.ideal_entry, sig.initial_sl, sig.tp1_price, sig.tp2_price, sig.tp3_price])
+    assert.ok(Math.abs(level / 0.1 - Math.round(level / 0.1)) < 1e-6)
+  const agreement = f.cards['1m'].closed_agreement_pct
+  f.bars['1m'][60].close = 50
+  f.confluence.utc_vwap = 500
+  f.bbo.bid = 99.9
+  f.bbo.ask = 100
+  f.bbo.ts += 500
+  f.nowMs += 500
+  updateAll8ScalpTradeCards(f)
+  assert.equal(f.cards['1m'].locked_signal, sig)
+  assert.equal(f.cards['1m'].closed_agreement_pct, agreement)
+  assert.equal(f.cards['1m'].locked_signal?.direction, 'LONG')
+})
+
+test('stale closes or stale BBO cannot create locks', () => {
+  const staleClose = fixture()
+  staleClose.nowMs += 30_000
+  staleClose.bbo.ts = staleClose.nowMs
+  updateAll8ScalpTradeCards(staleClose)
+  assert.equal(staleClose.cards['1m'].locked_signal, null)
+  const staleQuote = fixture()
+  staleQuote.bbo.ts -= 20_000
+  updateAll8ScalpTradeCards(staleQuote)
+  assert.equal(staleQuote.cards['1m'].locked_signal, null)
+})
+
+test('ideal quote touch is not a fill; stale feed cannot resolve an active stop', () => {
+  const f = fixture()
+  updateAll8ScalpTradeCards(f)
+  const sig = f.cards['1m'].locked_signal
+  assert.ok(sig)
+  f.bbo.ask = sig.ideal_entry
+  f.bbo.bid = sig.ideal_entry - 0.1
+  f.bbo.ts += 500
+  f.nowMs += 500
+  updateAll8ScalpTradeCards(f)
+  assert.equal(f.cards['1m'].ideal_state, 'TOUCHED')
+  assert.equal(f.cards['1m'].is_locked, true)
+  f.feedStatus = 'STALE_HALT'
+  f.bbo.bid = sig.initial_sl - 1
+  f.nowMs += 500
+  updateAll8ScalpTradeCards(f)
+  assert.equal(f.cards['1m'].is_locked, true)
+  f.feedStatus = 'LIVE'
+  f.bbo.ts = f.nowMs
+  updateAll8ScalpTradeCards(f)
+  assert.equal(f.cards['1m'].is_locked, false)
+  assert.equal(f.cards['1m'].last_resolved?.reason, 'INITIAL_SL_HIT')
+})
+
+test('rollover does not invent a confirmed close when OKX sends next bar first', () => {
+  const e = new XauEngine() as any
+  const first = [String(base), '100', '102', '99', '101', '20', '100', '10000', '0']
+  const next = [String(base + 60_000), '101', '103', '100', '102', '20', '100', '10000', '0']
+  e.handleCandle('1m', first)
+  e.healing['1m'] = true
+  e.handleCandle('1m', next)
+  assert.equal(e.bars['1m'].length, 1)
+  assert.equal(e.bars['1m'][0].is_closed, false)
+  assert.equal(e.ind['1m'].count, 0)
+  e.healing['1m'] = false
+  e.handleCandle('1m', next, true)
+  assert.equal(e.bars['1m'].length, 1)
+  e.pendingCandles['1m'] = []
+  e.handleCandle('1m', [...first.slice(0, 8), '1'])
+  e.handleCandle('1m', next, true)
+  assert.equal(e.ind['1m'].count, 1)
+  assert.equal(e.bars['1m'].length, 2)
+  e.stop()
+})
+
+test('short-side levels are tick-valid and ideal touch requires bid reaching the sell limit', () => {
+  const f = fixture()
+  for (const tf of TFS) {
+    for (const b of f.bars[tf]) Object.assign(b, { open: 101, close: 100, high: 101.1, low: 99.9, delta: -60, buy_vol: 20, sell_vol: 80 })
+    f.ind[tf] = initIndicators(f.bars[tf])
+  }
+  f.bbo.bid = 100
+  f.bbo.ask = 100.1
+  updateAll8ScalpTradeCards(f)
+  const sig = f.cards['1m'].locked_signal
+  assert.ok(sig, f.cards['1m'].last_eval_note)
+  assert.equal(sig.direction, 'SHORT')
+  assert.ok(sig.ideal_entry > sig.entry_price && sig.ideal_entry < sig.initial_sl)
+  assert.ok(sig.tp1_price < sig.entry_price)
+  f.bbo.bid = sig.ideal_entry - 0.1
+  f.bbo.ask = sig.ideal_entry + 0.1
+  f.nowMs += 500
+  f.bbo.ts = f.nowMs
+  updateAll8ScalpTradeCards(f)
+  assert.equal(f.cards['1m'].ideal_state, 'PENDING')
+  f.bbo.bid = sig.ideal_entry
+  updateAll8ScalpTradeCards(f)
+  assert.equal(f.cards['1m'].ideal_state, 'TOUCHED')
+})

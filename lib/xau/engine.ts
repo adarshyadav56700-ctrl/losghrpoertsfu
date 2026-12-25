@@ -489,7 +489,10 @@ export class XauEngine {
       last.open = incoming.open; last.high = incoming.high; last.low = incoming.low; last.close = incoming.close
       last.volume = incoming.volume; last.quote_vol = incoming.quote_vol; last.is_closed = incoming.is_closed
       this.syncFlow(tf, last, true)
-      if (incoming.is_closed && !wasClosed) this.onBarClosed(tf, last)
+      if (incoming.is_closed && !wasClosed) {
+        this.onBarClosed(tf, last)
+        if (this.pendingCandles[tf].length) void this.healGap(tf, last.ts)
+      }
       projectLive(this.ind[tf], last)
       return
     }
@@ -501,9 +504,8 @@ export class XauEngine {
       return
     }
     if (!last.is_closed) {
-      last.is_closed = true
-      this.syncFlow(tf, last, true)
-      this.onBarClosed(tf, last)
+      if (!allowGap) { this.pendingCandles[tf].push(row); void this.healGap(tf, last.ts - 1) }
+      return
     }
     this.liveFlow[tf].delete(last.ts)
     if (this.bootBarTs[tf] === last.ts) { this.preBoot[tf] = emptyFlow(); this.bootBarTs[tf] = -1 }
@@ -529,7 +531,6 @@ export class XauEngine {
     if (this.healing[tf]) return
     this.healing[tf] = true
     let rows: CandleRow[] = []
-    let ok = true
     try {
       let after = ''
       for (let page = 0; page < 10; page++) {
@@ -544,13 +545,20 @@ export class XauEngine {
       rows = rows.filter(r => { const ts = Number.parseInt(r[0], 10); if (ts <= lastTs || seen.has(ts)) return false; seen.add(ts); return true })
         .sort((a, b) => Number.parseInt(a[0], 10) - Number.parseInt(b[0], 10))
     } catch {
-      ok = false
+      this.staleHalt = true
     }
     this.healing[tf] = false
     for (const r of rows) this.handleCandle(tf, r, true)
     const pending = this.pendingCandles[tf]
     this.pendingCandles[tf] = []
-    for (const r of pending) this.handleCandle(tf, r, !ok)
+    for (const r of pending) {
+      const incoming = parseRow(r, TF_MS[tf])
+      if (!incoming) continue
+      if (incoming.ts > (this.bars[tf].at(-1)?.ts ?? 0) && !this.bars[tf].at(-1)?.is_closed) {
+        this.pendingCandles[tf].push(r)
+        this.staleHalt = true
+      } else this.handleCandle(tf, r, true)
+    }
     this.recompute(true)
   }
 
@@ -607,7 +615,7 @@ export class XauEngine {
 
   private feedStatus(): FeedStatus {
     if (!this.hydrated) return 'SYNCING'
-    if (this.staleHalt) return 'STALE_HALT'
+    if (this.staleHalt || TFS.some(tf => this.healing[tf] || this.pendingCandles[tf].length > 0)) return 'STALE_HALT'
     if (this.business.state !== 'open' || this.public.state !== 'open') return 'RECONNECTING'
     return 'LIVE'
   }
@@ -656,7 +664,7 @@ export class XauEngine {
       this.confluence = computeConfluence(this.bars, this.ind, price, now, classifyOi(this.oiSamples, now))
       this.confluenceAt = now
     }
-    this.consensus = updateAll8ScalpTradeCards({ bars: this.bars, ind: this.ind, bbo: this.bbo, confluence: this.confluence, feedStatus: this.feedStatus(), cards: this.cards, history: this.history, nowMs: now })
+    this.consensus = updateAll8ScalpTradeCards({ bars: this.bars, ind: this.ind, bbo: this.bbo, confluence: this.confluence, feedStatus: this.feedStatus(), cards: this.cards, history: this.history, nowMs: now, tickSz: this.tickSz })
     this.persistLocksIfChanged()
     this.scheduleEmit()
   }

@@ -45,7 +45,7 @@ export function CandleFillPanel({ card }: { card: ScalpCard }) {
   return <Panel title={`Candle fill logic · ${TF_LABEL[card.tf]}`} icon={<Layers className="size-3.5" />} action={<span className="font-mono text-[9px] font-normal text-muted-foreground">{f ? `${f.filled_recent} FVGs filled · 80 bars` : SYNCING}</span>}>
     <div className="divide-y divide-border px-4">
       <DataRow label="Prev candle 50% (equilibrium)">{px(f?.prev_candle_mid)}</DataRow>
-      <DataRow label="Forming bar retrace into prev candle" className={f?.prev_candle_mid_filled ? 'text-primary' : ''}>{f ? `${f.prev_candle_fill_pct.toFixed(0)}%${f.prev_candle_mid_filled ? ' · 50% FILLED' : ''}` : SYNCING}</DataRow>
+      <DataRow label="Forming bar retrace into prev candle" className={f?.prev_candle_mid_filled ? 'text-primary' : ''}>{f ? `${f.prev_candle_fill_pct.toFixed(0)}%${f.prev_candle_mid_filled ? ' · 50% REACHED' : ''}` : SYNCING}</DataRow>
       <DataRow label="Nearest bull FVG (support)" className="text-positive">{f?.nearest_bull ? `${px(f.nearest_bull.bottom)} – ${px(f.nearest_bull.top)}` : '—'}</DataRow>
       <DataRow label="Nearest bear FVG (resistance)" className="text-negative">{f?.nearest_bear ? `${px(f.nearest_bear.bottom)} – ${px(f.nearest_bear.top)}` : '—'}</DataRow>
     </div>

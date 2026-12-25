@@ -21,8 +21,8 @@ export function stateLabel(card: Card) {
 
 const IDEAL_SOURCE: Record<IdealSource, string> = { FVG_EDGE: 'FVG edge', CANDLE_50: 'Candle 50%', RISK_33: '33% risk' }
 const IDEAL_STATE: Record<IdealState, { label: string; cls: string }> = {
-  PENDING: { label: 'LIMIT PENDING', cls: 'text-primary' },
-  FILLED: { label: 'FILLED', cls: 'text-positive' },
+  PENDING: { label: 'NOT TOUCHED', cls: 'text-primary' },
+  TOUCHED: { label: 'QUOTE TOUCHED', cls: 'text-positive' },
   MISSED: { label: 'MISSED', cls: 'text-muted-foreground' },
 }
 
@@ -119,8 +119,8 @@ export function ScalpCardView({ card, nowMs, active, onSelect, large }: { card: 
     <AgreementMeter card={card} large={large} />
     <div className="border-t border-border pt-1.5">
       {sig ? <>
-        <Level label="Entry (frozen at close)" value={sig.entry_price} tint="text-primary" />
-        <Level label={`Ideal entry · ${IDEAL_SOURCE[sig.ideal_source]}`} value={sig.ideal_entry} tint="text-primary/80" hit={card.ideal_state === 'FILLED'} note={<span className={cn('ml-1 shrink-0 font-mono text-[8px]', idealState.cls)}>{idealState.label}</span>} />
+        <Level label="Quoted entry (frozen at close)" value={sig.entry_price} tint="text-primary" />
+        <Level label={`Ideal entry · ${IDEAL_SOURCE[sig.ideal_source]}`} value={sig.ideal_entry} tint="text-primary/80" hit={card.ideal_state === 'TOUCHED'} note={<span className={cn('ml-1 shrink-0 font-mono text-[8px]', idealState.cls)}>{idealState.label}</span>} />
         <Level label={`Stop loss · ${sig.sl_source === 'STRUCTURE' ? 'structure' : 'ATR'}`} value={sig.initial_sl} tint="text-negative" />
         {card.dynamic_trail_sl !== sig.initial_sl && <Level label="Trail SL" value={card.dynamic_trail_sl} tint="text-negative/80" />}
         <Level label={`Target 1 (${cfg.tp1_r.toFixed(1)}R)`} value={sig.tp1_price} tint="text-positive" hit={card.tp1_hit} />

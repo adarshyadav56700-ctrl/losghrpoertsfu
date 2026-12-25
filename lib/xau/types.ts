@@ -88,7 +88,7 @@ export type GateKey = 'FEED' | 'CLOSE' | 'AGREE' | 'MTF' | 'HTF' | 'EXHAUST' | '
 export type GateCheck = { key: GateKey; label: string; pass: boolean }
 export type Grade = 'A+' | 'A' | 'B'
 export type IdealSource = 'FVG_EDGE' | 'CANDLE_50' | 'RISK_33'
-export type IdealState = 'PENDING' | 'FILLED' | 'MISSED'
+export type IdealState = 'PENDING' | 'TOUCHED' | 'MISSED'
 
 export type LockedSignal = {
   signal_id: string

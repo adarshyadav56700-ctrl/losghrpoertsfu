@@ -5,7 +5,8 @@ const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d
 /** Index of the last CONFIRMED candle (the forming bar is never used for close intelligence). */
 export const lastClosedIndex = (bars: XBar[]) => {
   if (!bars.length) return -1
-  return bars[bars.length - 1].is_closed ? bars.length - 1 : bars.length - 2
+  for (let i = bars.length - 1; i >= 0; i--) if (bars[i].is_closed) return i
+  return -1
 }
 
 function classify(c: XBar, p: XBar): CandlePattern {

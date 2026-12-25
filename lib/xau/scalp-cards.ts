@@ -10,6 +10,7 @@ const NOT_READY: RawEval = { ready: false, dir: 'SYNCING', intra_pct: 0, long_pt
 /** Higher timeframes carry more weight in the cross-TF agreement. */
 const TF_WEIGHT: Record<Tf, number> = { '1m': 1, '3m': 1, '5m': 1.25, '15m': 1.5, '30m': 1.5, '1h': 1.75, '2h': 2, '4h': 2 }
 const TOTAL_WEIGHT = TFS.reduce((s, tf) => s + TF_WEIGHT[tf], 0)
+const sealedCloses = new WeakMap<ScalpCard, { ts: number; intel: CloseIntel; score: RawEval }>()
 const W_INTRA = 0.45
 const W_CLOSE = 0.25
 const W_MTF = 0.3
@@ -92,16 +93,16 @@ const weightedMtf = (evals: Record<Tf, RawEval>, d: EvalDir) => {
 type Levels = { entry: number; ideal: number; ideal_source: IdealSource; sl: number; sl_source: LockedSignal['sl_source']; sl_dist: number; tp1: number; tp2: number; tp3: number; rr_tp1_ideal: number; rr_tp3_ideal: number }
 
 /** Structure stop beyond the signal swing, ideal limit entry from candle-fill logic, targets in R from market entry. */
-function buildLevels(d: Direction, entry: number, atr: number, bars: XBar[], ci: number, fill: CandleFill, cfg: ScalpCardConfig): Levels {
+function buildLevels(d: Direction, entry: number, atr: number, bars: XBar[], ci: number, fill: CandleFill, cfg: ScalpCardConfig, tickSz: number): Levels {
   const sign = d === 'LONG' ? 1 : -1
   const recent = bars.slice(Math.max(0, ci - 2), ci + 1)
   const swing = d === 'LONG' ? Math.min(...recent.map(b => b.low)) : Math.max(...recent.map(b => b.high))
   const structDist = d === 'LONG' ? entry - (swing - 0.15 * atr) : swing + 0.15 * atr - entry
-  const floor = 0.75 * cfg.sl_atr * atr
-  const cap = 1.5 * cfg.sl_atr * atr
-  const slDist = Math.min(cap, Math.max(floor, structDist))
-  const sl_source: Levels['sl_source'] = structDist < floor ? 'ATR_FLOOR' : structDist > cap ? 'ATR_CAP' : 'STRUCTURE'
-  const sl = entry - sign * slDist
+  const floor = cfg.sl_atr * atr
+  const slDist = Math.max(floor, structDist)
+  const sl_source: Levels['sl_source'] = structDist < floor ? 'ATR_FLOOR' : 'STRUCTURE'
+  const tick = (price: number, mode: 'down' | 'up') => round((mode === 'down' ? Math.floor : Math.ceil)(price / tickSz + (mode === 'down' ? 1e-8 : -1e-8)) * tickSz, 8)
+  const sl = tick(entry - sign * slDist, d === 'LONG' ? 'down' : 'up')
   const near = entry - sign * 0.15 * slDist
   const far = entry - sign * 0.6 * slDist
   const inBand = (x: number | null | undefined): x is number => typeof x === 'number' && x > 0 && (d === 'LONG' ? x <= near && x >= far : x >= near && x <= far)
@@ -112,13 +113,14 @@ function buildLevels(d: Direction, entry: number, atr: number, bars: XBar[], ci:
   let ideal_source: IdealSource = 'RISK_33'
   if (inBand(fvgEdge)) { ideal = fvgEdge; ideal_source = 'FVG_EDGE' }
   else if (inBand(candle50)) { ideal = candle50; ideal_source = 'CANDLE_50' }
-  const tp1 = entry + sign * cfg.tp1_r * slDist
-  const tp2 = entry + sign * cfg.tp2_r * slDist
-  const tp3 = entry + sign * cfg.tp3_r * slDist
+  ideal = tick(ideal, d === 'LONG' ? 'down' : 'up')
+  const tp1 = tick(entry + sign * cfg.tp1_r * slDist, d === 'LONG' ? 'down' : 'up')
+  const tp2 = tick(entry + sign * cfg.tp2_r * slDist, d === 'LONG' ? 'down' : 'up')
+  const tp3 = tick(entry + sign * cfg.tp3_r * slDist, d === 'LONG' ? 'down' : 'up')
   const idealRisk = Math.max(Math.abs(ideal - sl), 1e-9)
   return {
-    entry: round(entry, 2), ideal: round(ideal, 2), ideal_source, sl: round(sl, 2), sl_source, sl_dist: slDist,
-    tp1: round(tp1, 2), tp2: round(tp2, 2), tp3: round(tp3, 2),
+    entry: round(entry, 8), ideal, ideal_source, sl, sl_source, sl_dist: slDist,
+    tp1, tp2, tp3,
     rr_tp1_ideal: round(Math.abs(tp1 - ideal) / idealRisk, 2), rr_tp3_ideal: round(Math.abs(tp3 - ideal) / idealRisk, 2),
   }
 }
@@ -184,8 +186,9 @@ export function updateAll8ScalpTradeCards(args: {
   cards: Record<Tf, ScalpCard>
   history: ResolvedSignal[]
   nowMs: number
+  tickSz: number
 }): Consensus {
-  const { bars: allBars, ind: allInd, bbo, confluence: cf, feedStatus, cards, history, nowMs } = args
+  const { bars: allBars, ind: allInd, bbo, confluence: cf, feedStatus, cards, history, nowMs, tickSz } = args
   const live = {} as Record<Tf, RawEval>
   const closed = {} as Record<Tf, RawEval>
   const intel = {} as Record<Tf, CloseIntel>
@@ -197,14 +200,20 @@ export function updateAll8ScalpTradeCards(args: {
     const ind = allInd[tf]
     const cfg = SCALP_CARD_CONFIG[tf]
     const ci = lastClosedIndex(bars)
-    intel[tf] = analyzeClosedCandle(bars, ind, TF_MS[tf])
+    const cached = sealedCloses.get(cards[tf])
+    const stable = cached?.ts === bars[ci]?.ts ? cached : null
+    intel[tf] = stable?.intel ?? analyzeClosedCandle(bars, ind, TF_MS[tf])
     fills[tf] = analyzeCandleFill(bars, ind.atr14, bars.at(-1)?.close ?? 0)
-    if (bars.length < 50 || ci < 5 || !ind.ready || bbo.bid <= 0 || bbo.ask <= 0 || cf.utc_vwap === null) { live[tf] = NOT_READY; closed[tf] = NOT_READY; continue }
-    live[tf] = scoreCandle({ bars, idx: bars.length - 1, ema9: ind.live_ema9, ema20: ind.live_ema20, ema50: ind.live_ema50, atr: ind.live_atr14, rsi: ind.live_rsi14, cf, bbo, cfg })
-    closed[tf] = scoreCandle({ bars, idx: ci, ema9: ind.ema9, ema20: ind.ema20, ema50: ind.ema50, atr: ind.atr14, rsi: rsiFrom(ind.avg_gain, ind.avg_loss), cf, bbo, cfg })
+    if (bars.length < 50 || ci < 5 || !ind.ready || !intel[tf].ready) { live[tf] = NOT_READY; closed[tf] = NOT_READY; continue }
+    live[tf] = bbo.bid > 0 && bbo.ask > 0 && cf.utc_vwap !== null ? scoreCandle({ bars, idx: bars.length - 1, ema9: ind.live_ema9, ema20: ind.live_ema20, ema50: ind.live_ema50, atr: ind.live_atr14, rsi: ind.live_rsi14, cf, bbo, cfg }) : NOT_READY
+    // The close decision uses only the confirmed bar and its committed indicator state.
+    // Do not mix in live BBO, OI, VWAP or forming candles: those repaint the close score.
+    const ciScore = intel[tf]
+    closed[tf] = stable?.score ?? { ready: true, dir: ciScore.dir, intra_pct: ciScore.score, long_pts: ciScore.long_pts, short_pts: ciScore.short_pts }
+    if (!stable) sealedCloses.set(cards[tf], { ts: ciScore.bar_ts, intel: ciScore, score: closed[tf] })
   }
 
-  // Resolved confirmed direction per TF: closed order-flow score first, close-candle anatomy as tiebreak.
+  // Direction comes from the confirmed candle snapshot; live order flow never votes on a lock.
   const resolvedClosed = Object.fromEntries(TFS.map(tf => {
     const c = closed[tf]
     const dir: EvalDir = !c.ready ? 'SYNCING' : isDir(c.dir) ? c.dir : intel[tf].ready && isDir(intel[tf].dir) ? intel[tf].dir : 'NEUTRAL'
@@ -226,7 +235,7 @@ export function updateAll8ScalpTradeCards(args: {
     card.fill = fill.ready ? fill : null
     card.next_close_ms = formingTs ? formingTs + TF_MS[tf] : 0
     card.seal_ok = card.locked_signal ? computeSeal(card.locked_signal) === card.locked_signal.seal : true
-    if (!ev.ready || !cev.ready || !ci.ready) {
+    if (!cev.ready || !ci.ready) {
       if (!card.is_locked) { card.status = 'SYNCING...'; card.lock_state = card.cooldown_bars_remaining > 0 ? 'EXPIRED_COOLDOWN' : 'SYNCING'; card.candidate_dir = 'SYNCING'; card.closed_dir = 'SYNCING' }
       continue
     }
@@ -235,21 +244,23 @@ export function updateAll8ScalpTradeCards(args: {
     const liveDir: EvalDir = card.is_locked && card.locked_signal ? card.locked_signal.direction : ev.dir
     const liveMtf = weightedMtf(live, liveDir)
     const liveIntra = sidePts(ev, liveDir)
-    const liveAgree = round(W_INTRA * liveIntra + W_CLOSE * sidePts(ci, liveDir) + W_MTF * liveMtf.pct)
+    const liveAgree = ev.ready ? round(W_INTRA * liveIntra + W_CLOSE * sidePts(ci, liveDir) + W_MTF * liveMtf.pct) : 0
 
-    // Confirmed (closed-candle) agreement — the only input to the lock.
+    // Confirmed candle anatomy and cross-timeframe alignment are the only score inputs to a lock.
     const closedDir: EvalDir = resolvedClosed[tf].dir
     const closedMtf = weightedMtf(resolvedClosed, closedDir)
     const closedIntra = sidePts(cev, closedDir)
-    const closedAgree = isDir(closedDir) ? round(W_INTRA * closedIntra + W_CLOSE * sidePts(ci, closedDir) + W_MTF * closedMtf.pct) : round(W_INTRA * cev.intra_pct)
+    const closedAgree = isDir(closedDir) ? round((W_INTRA + W_CLOSE) * closedIntra + W_MTF * closedMtf.pct) : round((W_INTRA + W_CLOSE) * cev.intra_pct)
 
     Object.assign(card, {
       live_agreement_pct: liveAgree, live_intra_pct: liveIntra, live_mtf_pct: liveMtf.pct, aligned_tf_count: liveMtf.aligned.length,
-      candidate_dir: ev.dir, long_pts: ev.long_pts, short_pts: ev.short_pts,
+      candidate_dir: closedDir, long_pts: cev.long_pts, short_pts: cev.short_pts,
       closed_dir: closedDir, closed_agreement_pct: closedAgree, closed_intra_pct: closedIntra, closed_aligned_count: closedMtf.aligned.length, weighted_mtf_pct: closedMtf.pct,
     })
 
     if (card.is_locked && card.locked_signal) {
+      if (!card.seal_ok) { card.status = 'INVALID SEAL'; continue }
+      if (feedStatus !== 'LIVE' || bbo.bid <= 0 || bbo.ask <= 0 || nowMs - bbo.ts > 10_000) { card.status = 'AWAITING LIVE QUOTE'; continue }
       const sig = card.locked_signal
       const d = sig.direction
       const execPx = d === 'LONG' ? bbo.bid : bbo.ask
@@ -260,15 +271,15 @@ export function updateAll8ScalpTradeCards(args: {
       card.unrealized_pnl_xau = round(d === 'LONG' ? execPx - sig.entry_price : sig.entry_price - execPx, 2)
       card.unrealized_r = round(card.unrealized_pnl_xau / Math.max(slDist, 1e-9), 2)
       if (card.ideal_state === 'PENDING') {
-        if (d === 'LONG' ? fillPx <= sig.ideal_entry : fillPx >= sig.ideal_entry) card.ideal_state = 'FILLED'
+        if (d === 'LONG' ? fillPx <= sig.ideal_entry : fillPx >= sig.ideal_entry) card.ideal_state = 'TOUCHED'
         else if (card.bars_elapsed >= sig.ideal_fill_window_bars || card.tp1_hit) card.ideal_state = 'MISSED'
       }
       const slHit = d === 'LONG' ? execPx <= card.dynamic_trail_sl : execPx >= card.dynamic_trail_sl
       const tp3Hit = d === 'LONG' ? execPx >= sig.tp3_price : execPx <= sig.tp3_price
       const tp2Hit = d === 'LONG' ? execPx >= sig.tp2_price : execPx <= sig.tp2_price
       const tp1Hit = d === 'LONG' ? execPx >= sig.tp1_price : execPx <= sig.tp1_price
-      if (tp3Hit) resolveScalpCardLock(card, 'RESOLVED_WIN', 'TP3_FULL_TARGET', execPx, nowMs, history)
-      else if (slHit) resolveScalpCardLock(card, card.tp1_hit ? 'RESOLVED_WIN' : 'RESOLVED_LOSS', card.tp1_hit ? 'TRAIL_STOP_PROFIT' : 'INITIAL_SL_HIT', execPx, nowMs, history)
+      if (slHit) resolveScalpCardLock(card, card.tp1_hit ? 'RESOLVED_WIN' : 'RESOLVED_LOSS', card.tp1_hit ? 'TRAIL_STOP_PROFIT' : 'INITIAL_SL_HIT', execPx, nowMs, history)
+      else if (tp3Hit) resolveScalpCardLock(card, 'RESOLVED_WIN', 'TP3_FULL_TARGET', execPx, nowMs, history)
       else if (card.bars_elapsed >= cfg.max_hold_bars && !card.tp1_hit) resolveScalpCardLock(card, card.unrealized_pnl_xau > 0 ? 'RESOLVED_WIN' : 'EXPIRED_COOLDOWN', 'MAX_HOLD_EXPIRED', execPx, nowMs, history)
       else if (tp2Hit && !card.tp2_hit) { card.tp1_hit = true; card.tp2_hit = true; card.lock_state = 'TP2_PARTIAL'; card.dynamic_trail_sl = sig.tp1_price }
       else if (tp1Hit && !card.tp1_hit) { card.tp1_hit = true; card.lock_state = 'TP1_PARTIAL'; card.dynamic_trail_sl = sig.entry_price }
@@ -280,7 +291,7 @@ export function updateAll8ScalpTradeCards(args: {
     // Unlocked: preview levels + gate checklist from the last CLOSED candle.
     const ciIdx = lastClosedIndex(bars)
     const spreadNow = bbo.ask - bbo.bid
-    const lv = isDir(closedDir) ? buildLevels(closedDir, closedDir === 'LONG' ? bbo.ask : bbo.bid, ind.atr14, bars, ciIdx, fill, cfg) : null
+    const lv = tickSz > 0 && ind.atr14 > 0 && isDir(closedDir) ? buildLevels(closedDir, closedDir === 'LONG' ? bbo.ask : bbo.bid, ind.atr14, bars, ciIdx, fill, cfg, tickSz) : null
     card.preview = lv ? { entry: lv.entry, ideal: lv.ideal, ideal_source: lv.ideal_source, sl: lv.sl, tp1: lv.tp1, tp2: lv.tp2, tp3: lv.tp3 } : null
     const rsiClosed = rsiFrom(ind.avg_gain, ind.avg_loss)
     card.gates = computeGates({ tf, d: closedDir, feed: feedStatus, ci, agree: closedAgree, cfg, aligned: closedMtf.aligned.length, wMtf: closedMtf.pct, closed: resolvedClosed, rsi: rsiClosed, cf, atr: ind.atr14, spread: spreadNow, lv })
@@ -296,7 +307,13 @@ export function updateAll8ScalpTradeCards(args: {
     card.last_eval_bar_ts = ci.bar_ts
     const freshWindow = Math.min(TF_MS[tf] * 0.25, 30_000)
     if (nowMs - ci.close_time_ms > freshWindow) { card.last_eval_note = `Close ${hhmm(ci.bar_ts)} is stale — next decision at ${hhmm(card.next_close_ms)} UTC`; continue }
+    const last = card.last_resolved
+    if (last && last.signal.direction !== closedDir && last.signal.timeframe === tf && ci.bar_ts - last.signal.signal_bar_ts < 2 * TF_MS[tf]) {
+      card.last_eval_note = 'Opposite close suppressed until two confirmed bars after prior lock'
+      continue
+    }
     const failed = card.gates.filter(g => !g.pass)
+    if (bbo.bid <= 0 || bbo.ask <= 0 || nowMs - bbo.ts > 10_000 || tickSz <= 0) failed.push({ key: 'FEED', label: 'Fresh BBO and tick size', pass: false })
     if (!lv || !isDir(closedDir) || failed.length) {
       card.last_eval_note = `Close ${hhmm(ci.bar_ts)} rejected · ${failed.length ? failed.map(g => g.key).join(', ') : 'no direction'}`
       continue

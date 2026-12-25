@@ -28,7 +28,7 @@ powered entirely by **real OKX exchange data** — live ticker, order book, cand
   (engulf / pin / marubozu / break of prior high-low), delta confirmation, volume expansion and confirmed EMA side.
 - **Candle fill logic**: fair-value gaps over the last 80 closed bars with live fill %, previous-candle 50% fill,
   and an **Ideal Entry** limit at the nearest unfilled FVG edge → signal candle 50% → 33% of risk.
-- **Signal Agreement %** = 45% closed intra-TF score + 25% close-candle score + 30% HTF-weighted cross-TF alignment.
+- **Signal Agreement %** = 70% confirmed candle anatomy + 30% HTF-weighted cross-TF alignment for lock decisions.
 - **Immutable lock**: one decision per confirmed close, 8 gates must pass, structure-based stop, Entry / Ideal Entry /
   Stop Loss / Target 1-3 deep-frozen and sealed (64-bit FNV-1a), re-verified every tick and restored across reloads.
 
@@ -43,8 +43,8 @@ machine), `orderflow.ts`, `indicators.ts` (non-drifting two-state EMA/ATR/RSI), 
 Clone and run the exact same terminal:
 
 ```bash
-git clone https://github.com/mauryapankaj8225-sys/Molahodert.git
-cd Molahodert
+git clone https://github.com/sinomsingh7-hash/hoawersdtyjj.git
+cd hoawersdtyjj
 
 # pnpm (recommended — the repo ships a pnpm-lock.yaml)
 corepack enable
@@ -72,3 +72,7 @@ pnpm build && pnpm start
 Designed for discipline, not certainty. No signal guarantees profit. Factor agreement is not a
 probability of profit. This terminal does not place trades. Trade only with capital you can afford
 to lose.
+
+## Signal semantics
+
+A lock is a rule-based, close-confirmed **quote scenario**, not an order or a promise of execution or profit. Lock agreement is 70% confirmed candle anatomy and 30% confirmed multi-timeframe alignment; intrabar factors appear in the separate live preview only. A pending ideal entry becomes **QUOTE TOUCHED** only on a fresh executable-side BBO quote; it does not prove that an order was placed or filled. Stop and target outcomes likewise describe observed executable-side quotes, not exchange fills. Levels use the live OKX contract tick size. Unconfirmed candle rollovers trigger REST recovery and block new locks until confirmation; missing/stale quotes block lock creation and resolution.
