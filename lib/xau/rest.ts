@@ -25,11 +25,15 @@ export class OkxError extends Error {}
 /** GET an OKX V5 public endpoint with per-bucket limiting and transient-failure back-off. */
 export async function okxGet<T>(path: string, bucket: RateBucket, critical = true, onSuccessTiming?: (sent: number, received: number) => void): Promise<T[]> {
   const endpoint = path.split('?')[0]
-  const url = path === `public/open-interest?instType=SWAP&instId=${INST_ID}`
-    ? '/api/okx/open-interest'
-    : path === `market/trades?instId=${INST_ID}&limit=500`
-      ? '/api/okx/trades'
-      : `${REST_BASE}/${path}`
+  const url = path === 'public/time'
+    ? '/api/okx/time'
+    : path === `public/instruments?instType=SWAP&instId=${INST_ID}`
+      ? '/api/okx/instruments'
+      : path === `public/open-interest?instType=SWAP&instId=${INST_ID}`
+        ? '/api/okx/open-interest'
+        : path === `market/trades?instId=${INST_ID}&limit=500`
+          ? '/api/okx/trades'
+          : `${REST_BASE}/${path}`
   const attempts = critical ? 4 : 2
   for (let attempt = 0; attempt < attempts; attempt++) {
     const wait = haltUntil - Date.now()

@@ -28,6 +28,22 @@ test('optional OKX timeout returns an endpoint-specific error without inventing 
   }
 })
 
+test('mandatory time and instrument metadata use fixed same-origin OKX routes', async () => {
+  const original = globalThis.fetch
+  const urls: string[] = []
+  globalThis.fetch = async input => {
+    urls.push(String(input))
+    return new Response(JSON.stringify({ code: '0', data: [{ ts: '1798249028273' }] }), { status: 200 })
+  }
+  try {
+    assert.deepEqual(await okxGet<{ ts: string }>('public/time', 'time'), [{ ts: '1798249028273' }])
+    assert.deepEqual(await okxGet<{ ts: string }>('public/instruments?instType=SWAP&instId=XAU-USDT-SWAP', 'instruments'), [{ ts: '1798249028273' }])
+    assert.deepEqual(urls, ['/api/okx/time', '/api/okx/instruments'])
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 test('optional snapshots use fixed same-origin OKX routes and retain exchange responses', async () => {
   const original = globalThis.fetch
   const urls: string[] = []

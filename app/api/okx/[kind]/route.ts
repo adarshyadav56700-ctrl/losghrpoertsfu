@@ -1,23 +1,25 @@
 import { INST_ID, REST_BASE } from '../../../../lib/xau/constants'
 
 const paths = {
+  time: 'public/time',
+  instruments: `public/instruments?instType=SWAP&instId=${INST_ID}`,
   'open-interest': `public/open-interest?instType=SWAP&instId=${INST_ID}`,
   trades: `market/trades?instId=${INST_ID}&limit=500`,
 } as const
 
-const perTwoSeconds = { 'open-interest': 2, trades: 6 } as const
+const perTwoSeconds = { time: 2, instruments: 2, 'open-interest': 2, trades: 6 } as const
 const windowMs = 2000
-const requests: Record<keyof typeof paths, number[]> = { 'open-interest': [], trades: [] }
+const requests: Record<keyof typeof paths, number[]> = { time: [], instruments: [], 'open-interest': [], trades: [] }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ kind: string }> }) {
   const { kind } = await params
-  if (!(kind in paths)) return new Response(null, { status: 404 })
+  if (!Object.hasOwn(paths, kind)) return new Response(null, { status: 404 })
   const key = kind as keyof typeof paths
   const now = Date.now()
   const recent = requests[key]
   while (recent.length && now - recent[0] >= windowMs) recent.shift()
   if (recent.length >= perTwoSeconds[key]) {
-    return Response.json({ code: '50011', msg: 'Snapshot quota busy; live WebSocket data remains available', data: [] }, {
+    return Response.json({ code: '50011', msg: 'OKX proxy quota busy', data: [] }, {
       status: 429,
       headers: { 'Retry-After': '2', 'Cache-Control': 'no-store' },
     })
@@ -38,7 +40,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ kin
       },
     })
   } catch {
-    return Response.json({ code: 'upstream_unavailable', msg: 'OKX snapshot request failed', data: [] }, {
+    return Response.json({ code: 'upstream_unavailable', msg: 'OKX request failed', data: [] }, {
       status: 502,
       headers: { 'Cache-Control': 'no-store' },
     })
