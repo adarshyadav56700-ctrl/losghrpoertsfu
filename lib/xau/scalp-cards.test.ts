@@ -230,4 +230,18 @@ test('Step 1 clock uses the successful time response window, not slower parallel
   assert.ok(Math.abs(engine.clockOffsetMs) < 500, `clock skew: ${engine.clockOffsetMs}ms`)
   engine.stop()
 })
-
+test('trade backfill preserves successful real pages when a later page times out', async () => {
+  const engine = new XauEngine() as any
+  const trade = (tradeId: number) => ({ instId: 'XAU-USDT-SWAP', tradeId: String(tradeId), ts: String(base), px: '100', sz: '1', side: 'buy' })
+  const requests: string[] = []
+  engine.get = async (path: string) => {
+    requests.push(path)
+    if (path.includes('after=200')) return [trade(199), trade(198)]
+    throw new Error('OKX request timeout on market/history-trades')
+  }
+  const result = await engine.fetchHistoryTrades([trade(200)])
+  assert.equal(result.unavailable, true)
+  assert.deepEqual(result.data, [trade(199), trade(198)])
+  assert.equal(requests.length, 2)
+  engine.stop()
+})

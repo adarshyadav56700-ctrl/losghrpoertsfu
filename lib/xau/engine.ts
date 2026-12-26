@@ -212,12 +212,10 @@ export class XauEngine {
       this.setStep(2, 'running')
       const [candleSets, historyTrades] = await Promise.all([
         Promise.all(TFS.map(tf => this.fetchCandles(tf))),
-        this.fetchHistoryTrades(recentTrades.data)
-          .then(data => ({ data, unavailable: false }))
-          .catch(() => ({ data: [] as OkxTrade[], unavailable: true })),
+        this.fetchHistoryTrades(recentTrades.data),
       ])
       TFS.forEach((tf, i) => { this.bars[tf] = candleSets[i] })
-      this.setStep(2, 'done', `${TFS.map(tf => `${tf}:${this.bars[tf].length}`).join(' · ')}${historyTrades.unavailable ? ' · historical trades unavailable (live stream only)' : ''}`)
+      this.setStep(2, 'done', `${TFS.map(tf => `${tf}:${this.bars[tf].length}`).join(' · ')}${historyTrades.unavailable ? historyTrades.data.length ? ' · historical trades incomplete (live stream continues)' : ' · historical trades unavailable (live stream only)' : ''}`)
 
       // Step 3: Solution A
       this.setStep(3, 'running')
@@ -275,12 +273,17 @@ export class XauEngine {
     const out: OkxTrade[] = []
     let oldest = recent.reduce((min, t) => Math.min(min, Number.parseInt(t.tradeId, 10)), Number.POSITIVE_INFINITY)
     for (let page = 0; page < 5 && Number.isFinite(oldest); page++) {
-      const rows = await this.get<OkxTrade>(`market/history-trades?instId=${INST_ID}&type=1&after=${oldest}&limit=100`, 'history-trades')
+      let rows: OkxTrade[]
+      try {
+        rows = await this.get<OkxTrade>(`market/history-trades?instId=${INST_ID}&type=1&after=${oldest}&limit=100`, 'history-trades')
+      } catch {
+        return { data: out, unavailable: true }
+      }
       if (!rows.length) break
       out.push(...rows)
       oldest = rows.reduce((min, t) => Math.min(min, Number.parseInt(t.tradeId, 10)), oldest)
     }
-    return out
+    return { data: out, unavailable: false }
   }
 
   private hydrateSolutionA(rawTrades: OkxTrade[]) {
