@@ -161,9 +161,9 @@ export class XauEngine {
 
   private nowSynced() { return Date.now() + this.clockOffsetMs }
 
-  private async get<T>(path: string, bucket: Parameters<typeof okxGet>[1], critical = true) {
+  private async get<T>(path: string, bucket: Parameters<typeof okxGet>[1], critical = true, onSuccessTiming?: (sent: number, received: number) => void) {
     this.stats.restCalls++
-    return okxGet<T>(path, bucket, critical)
+    return okxGet<T>(path, bucket, critical, onSuccessTiming)
   }
 
   private async optionalSnapshot<T>(path: string, bucket: Parameters<typeof okxGet>[1]) {
@@ -188,17 +188,17 @@ export class XauEngine {
       // Step 1 (t = 50ms)
       await sleep(Math.max(0, 50 - (Date.now() - t0)))
       this.setStep(1, 'running')
-      const sent = Date.now()
+      let timeSent = 0
+      let timeReceived = 0
       const [time, instruments, oiSnap, recentTrades] = await Promise.all([
-        this.get<{ ts: string }>('public/time', 'time'),
+        this.get<{ ts: string }>('public/time', 'time', true, (sent, received) => { timeSent = sent; timeReceived = received }),
         this.get<{ instId: string; ctVal: string; tickSz: string; state: string; ctValCcy: string }>(`public/instruments?instType=SWAP&instId=${INST_ID}`, 'instruments'),
         this.optionalSnapshot<{ oiCcy: string; oiUsd: string; ts: string }>(`public/open-interest?instType=SWAP&instId=${INST_ID}`, 'open-interest'),
         this.optionalSnapshot<OkxTrade>(`market/trades?instId=${INST_ID}&limit=500`, 'trades'),
       ])
-      const rtt = Date.now() - sent
       const serverTime = Number.parseInt(time[0]?.ts ?? '', 10)
       if (!Number.isFinite(serverTime)) throw new Error('OKX server time unavailable')
-      this.clockOffsetMs = serverTime - Math.round(sent + rtt / 2)
+      this.clockOffsetMs = serverTime - Math.round((timeSent + timeReceived) / 2)
       const inst = instruments.find(i => i.instId === INST_ID)
       if (!inst || !(Number.parseFloat(inst.ctVal) > 0) || !(Number.parseFloat(inst.tickSz) > 0)) throw new Error('XAU-USDT-SWAP contract specification unavailable')
       this.ctVal = Number.parseFloat(inst.ctVal)

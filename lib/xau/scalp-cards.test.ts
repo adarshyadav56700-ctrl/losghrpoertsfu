@@ -179,13 +179,17 @@ test('Step 1 continues when optional OKX OI and trade snapshots time out', async
   const engine = new XauEngine() as any
   engine.business.start = () => {}
   engine.public.start = () => {}
-  engine.get = async (path: string) => {
-    if (path === 'public/time') return [{ ts: String(Date.now()) }]
+  engine.get = async (path: string, _bucket: string, _critical: boolean, onSuccessTiming?: (sent: number, received: number) => void) => {
+    if (path === 'public/time') {
+      const sent = Date.now()
+      onSuccessTiming?.(sent, Date.now())
+      return [{ ts: String(Date.now()) }]
+    }
     if (path.startsWith('public/instruments')) return [{ instId: 'XAU-USDT-SWAP', ctVal: '0.001', tickSz: '0.1' }]
     throw new Error(`OKX request timeout on ${path.split('?')[0]}`)
   }
   engine.fetchCandles = async () => []
-  engine.fetchHistoryTrades = async () => { throw new Error('OKX request timeout on market/history-trades') }
+  engine.fetchHistoryTrades = async () => ({ data: [], unavailable: true })
   engine.hydrateSolutionA = () => {}
   engine.restoreLocks = () => 0
   engine.recompute = () => {}
@@ -200,3 +204,30 @@ test('Step 1 continues when optional OKX OI and trade snapshots time out', async
   assert.match(engine.boot[2].detail, /historical trades unavailable/)
   engine.stop()
 })
+
+test('Step 1 clock uses the successful time response window, not slower parallel snapshots', async () => {
+  const engine = new XauEngine() as any
+  engine.business.start = () => {}
+  engine.public.start = () => {}
+  engine.get = async (path: string, _bucket: string, _critical: boolean, onSuccessTiming?: (sent: number, received: number) => void) => {
+    if (path === 'public/time') {
+      const sent = Date.now()
+      onSuccessTiming?.(sent, Date.now())
+      return [{ ts: String(Date.now()) }]
+    }
+    if (path.startsWith('public/instruments')) return [{ instId: 'XAU-USDT-SWAP', ctVal: '0.001', tickSz: '0.1' }]
+    await new Promise(resolve => setTimeout(resolve, 1600))
+    throw new Error('snapshot timeout')
+  }
+  engine.fetchCandles = async () => []
+  engine.fetchHistoryTrades = async () => ({ data: [], unavailable: true })
+  engine.hydrateSolutionA = () => {}
+  engine.restoreLocks = () => 0
+  engine.recompute = () => {}
+  engine.startTimers = () => {}
+  await engine.runBoot()
+  assert.equal(engine.hydrated, true)
+  assert.ok(Math.abs(engine.clockOffsetMs) < 500, `clock skew: ${engine.clockOffsetMs}ms`)
+  engine.stop()
+})
+

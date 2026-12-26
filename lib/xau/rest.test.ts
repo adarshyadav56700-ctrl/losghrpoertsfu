@@ -27,3 +27,28 @@ test('optional OKX timeout returns an endpoint-specific error without inventing 
     globalThis.fetch = original
   }
 })
+
+test('clock timing callback reports only the successful retry attempt', async () => {
+  const originalFetch = globalThis.fetch
+  const originalNow = Date.now
+  let now = 1_800_000_000_000
+  let attempts = 0
+  let timing: [number, number] | null = null
+  Date.now = () => now
+  globalThis.fetch = async () => {
+    if (++attempts === 1) {
+      now += 8_000
+      throw new DOMException('timed out', 'TimeoutError')
+    }
+    now += 20
+    return new Response(JSON.stringify({ code: '0', data: [{ ts: String(now) }] }), { status: 200 })
+  }
+  try {
+    await okxGet('public/time', 'time', true, (sent, received) => { timing = [sent, received] })
+    assert.equal(attempts, 2)
+    assert.deepEqual(timing, [1_800_000_008_000, 1_800_000_008_020])
+  } finally {
+    globalThis.fetch = originalFetch
+    Date.now = originalNow
+  }
+})

@@ -23,7 +23,7 @@ let haltUntil = 0
 export class OkxError extends Error {}
 
 /** GET an OKX V5 public endpoint with per-bucket limiting and transient-failure back-off. */
-export async function okxGet<T>(path: string, bucket: RateBucket, critical = true): Promise<T[]> {
+export async function okxGet<T>(path: string, bucket: RateBucket, critical = true, onSuccessTiming?: (sent: number, received: number) => void): Promise<T[]> {
   const endpoint = path.split('?')[0]
   const attempts = critical ? 4 : 2
   for (let attempt = 0; attempt < attempts; attempt++) {
@@ -34,6 +34,7 @@ export async function okxGet<T>(path: string, bucket: RateBucket, critical = tru
     }
     await buckets[bucket].acquire()
     let response: Response
+    const sent = Date.now()
     try {
       response = await fetch(`${REST_BASE}/${path}`, { cache: 'no-store', signal: AbortSignal.timeout(critical ? 8000 : 4000) })
     } catch (err) {
@@ -57,6 +58,7 @@ export async function okxGet<T>(path: string, bucket: RateBucket, critical = tru
     }
     if (!response.ok) throw new OkxError(`OKX HTTP ${response.status} on ${endpoint}`)
     if (body.code !== '0' || !Array.isArray(body.data)) throw new OkxError(body.msg || `OKX error ${body.code} on ${endpoint}`)
+    onSuccessTiming?.(sent, Date.now())
     return body.data
   }
   throw new OkxError(`OKX rate limit persisted on ${endpoint}`)
