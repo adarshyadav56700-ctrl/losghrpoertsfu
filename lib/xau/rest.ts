@@ -1,4 +1,4 @@
-import { RATE_LIMITS, REST_BASE, type RateBucket } from './constants'
+import { INST_ID, RATE_LIMITS, REST_BASE, type RateBucket } from './constants'
 
 const WINDOW_MS = 2000
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -25,6 +25,11 @@ export class OkxError extends Error {}
 /** GET an OKX V5 public endpoint with per-bucket limiting and transient-failure back-off. */
 export async function okxGet<T>(path: string, bucket: RateBucket, critical = true, onSuccessTiming?: (sent: number, received: number) => void): Promise<T[]> {
   const endpoint = path.split('?')[0]
+  const url = path === `public/open-interest?instType=SWAP&instId=${INST_ID}`
+    ? '/api/okx/open-interest'
+    : path === `market/trades?instId=${INST_ID}&limit=500`
+      ? '/api/okx/trades'
+      : `${REST_BASE}/${path}`
   const attempts = critical ? 4 : 2
   for (let attempt = 0; attempt < attempts; attempt++) {
     const wait = haltUntil - Date.now()
@@ -36,7 +41,7 @@ export async function okxGet<T>(path: string, bucket: RateBucket, critical = tru
     let response: Response
     const sent = Date.now()
     try {
-      response = await fetch(`${REST_BASE}/${path}`, { cache: 'no-store', signal: AbortSignal.timeout(critical ? 8000 : 4000) })
+      response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(critical ? 8000 : 4000) })
     } catch (err) {
       if (attempt === attempts - 1) {
         const reason = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError') ? 'timeout' : 'network failure'

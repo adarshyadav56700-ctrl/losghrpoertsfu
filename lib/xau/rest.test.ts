@@ -28,6 +28,24 @@ test('optional OKX timeout returns an endpoint-specific error without inventing 
   }
 })
 
+test('optional snapshots use fixed same-origin OKX routes and retain exchange responses', async () => {
+  const original = globalThis.fetch
+  const urls: string[] = []
+  globalThis.fetch = async input => {
+    urls.push(String(input))
+    return new Response(JSON.stringify({ code: '0', data: [{ ts: '1798249028273' }] }), { status: 200 })
+  }
+  try {
+    const oi = await okxGet<{ ts: string }>('public/open-interest?instType=SWAP&instId=XAU-USDT-SWAP', 'open-interest', false)
+    const trades = await okxGet<{ ts: string }>('market/trades?instId=XAU-USDT-SWAP&limit=500', 'trades', false)
+    assert.deepEqual(urls, ['/api/okx/open-interest', '/api/okx/trades'])
+    assert.deepEqual(oi, [{ ts: '1798249028273' }])
+    assert.deepEqual(trades, [{ ts: '1798249028273' }])
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 test('clock timing callback reports only the successful retry attempt', async () => {
   const originalFetch = globalThis.fetch
   const originalNow = Date.now

@@ -34,7 +34,7 @@ powered entirely by **real OKX exchange data** — live ticker, order book, cand
 
 ## Architecture
 
-Startup retries transient OKX REST timeouts. Exchange time and contract tick/size remain required; if the optional OI or trade snapshot is unavailable, startup proceeds without inventing values and waits for live WebSocket updates. Historical trade backfill is likewise optional; successfully fetched pages are retained if a later page fails, while candle hydration remains required.
+Startup retries transient OKX REST timeouts. Exchange time and contract tick/size remain required; if the optional OI or trade snapshot is unavailable, startup proceeds without inventing values and waits for live WebSocket updates. OI and recent trade REST snapshots use fixed same-origin routes that proxy OKX instead of relying on browser access to those endpoints. Historical trade backfill is likewise optional; successfully fetched pages are retained if a later page fails, while candle hydration remains required.
 
 All market logic runs in the browser (`lib/xau/`): `engine.ts` (boot handshake, sockets, bar state
 machine), `orderflow.ts`, `indicators.ts` (non-drifting two-state EMA/ATR/RSI), `confluence.ts`,
