@@ -26,6 +26,22 @@ test('mandatory startup routes forward real OKX time and contract responses', as
   }
 })
 
+test('mandatory OKX time response may take four seconds without server aborting first', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (_input, init) => {
+    await new Promise(resolve => setTimeout(resolve, 4100))
+    if (init?.signal?.aborted) throw init.signal.reason
+    return new Response(JSON.stringify({ code: '0', data: [{ ts: '1798249028273' }] }), { status: 200 })
+  }
+  try {
+    const response = await request('time')
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).data[0].ts, '1798249028273')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('snapshot proxy only requests the fixed XAU contract and caps shared upstream calls', async () => {
   const originalFetch = globalThis.fetch
   const urls: string[] = []

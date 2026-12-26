@@ -29,7 +29,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ kin
   try {
     const upstream = await fetch(`${REST_BASE}/${paths[key]}`, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(key === 'time' || key === 'instruments' ? 7000 : 3000),
     })
     return new Response(upstream.body, {
       status: upstream.status,
