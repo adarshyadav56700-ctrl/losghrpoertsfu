@@ -64,6 +64,7 @@ export class XauEngine {
   private ctVal = 0
   private tickSz = 0
   private clockOffsetMs = 0
+  private clockOffsetLowerBoundMs = 0
   private lastSeenTradeId = 0
   private tickCoverageFrom = Number.POSITIVE_INFINITY
   private nonExact1m = new Set<number>()
@@ -199,6 +200,7 @@ export class XauEngine {
       const serverTime = Number.parseInt(time[0]?.ts ?? '', 10)
       if (!Number.isFinite(serverTime)) throw new Error('OKX server time unavailable')
       this.clockOffsetMs = serverTime - Math.round((timeSent + timeReceived) / 2)
+      this.clockOffsetLowerBoundMs = serverTime - timeReceived
       const inst = instruments.find(i => i.instId === INST_ID)
       if (!inst || !(Number.parseFloat(inst.ctVal) > 0) || !(Number.parseFloat(inst.tickSz) > 0)) throw new Error('XAU-USDT-SWAP contract specification unavailable')
       this.ctVal = Number.parseFloat(inst.ctVal)
@@ -414,9 +416,10 @@ export class XauEngine {
 
   private trackLatency(ts: number) {
     if (!Number.isFinite(ts)) return
-    const latency = Math.max(0, this.nowSynced() - ts)
-    this.exchangeLatency = latency
-    this.latencyStrikes = latency > 1500 ? this.latencyStrikes + 1 : 0
+    const now = Date.now()
+    this.exchangeLatency = Math.max(0, now + this.clockOffsetMs - ts)
+    // A slow clock sample can overestimate age; reconnect only when even the lower bound is late.
+    this.latencyStrikes = now + this.clockOffsetLowerBoundMs - ts > 1500 ? this.latencyStrikes + 1 : 0
     if (this.latencyStrikes >= 3) {
       this.latencyStrikes = 0
       this.staleHalt = true

@@ -230,6 +230,40 @@ test('Step 1 clock uses the successful time response window, not slower parallel
   assert.ok(Math.abs(engine.clockOffsetMs) < 500, `clock skew: ${engine.clockOffsetMs}ms`)
   engine.stop()
 })
+test('a slow clock sample does not reconnect a fresh feed but still catches late frames', async t => {
+  t.mock.method(Date, 'now', () => base)
+  const engine = new XauEngine() as any
+  engine.business.start = () => {}
+  engine.public.start = () => {}
+  const reconnect = t.mock.method(engine.public, 'forceReconnect', () => {})
+  engine.get = async (path: string, _bucket: string, _critical: boolean, onSuccessTiming?: (sent: number, received: number) => void) => {
+    if (path === 'public/time') {
+      onSuccessTiming?.(base - 4000, base)
+      return [{ ts: String(base - 50) }]
+    }
+    if (path.startsWith('public/instruments')) return [{ instId: 'XAU-USDT-SWAP', ctVal: '0.001', tickSz: '0.1' }]
+    return []
+  }
+  engine.fetchCandles = async () => []
+  engine.hydrateSolutionA = () => {}
+  engine.restoreLocks = () => 0
+  engine.recompute = () => {}
+  engine.startTimers = () => {}
+
+  try {
+    await engine.runBoot()
+    assert.equal(engine.hydrated, true)
+    for (let i = 0; i < 3; i++) engine.trackLatency(base - 60)
+    assert.equal(reconnect.mock.callCount(), 0)
+    assert.equal(engine.staleHalt, false)
+    for (let i = 0; i < 3; i++) engine.trackLatency(base - 2000)
+    assert.equal(reconnect.mock.callCount(), 1)
+    assert.equal(engine.staleHalt, true)
+  } finally {
+    engine.stop()
+  }
+})
+
 test('trade backfill preserves successful real pages when a later page times out', async () => {
   const engine = new XauEngine() as any
   const trade = (tradeId: number) => ({ instId: 'XAU-USDT-SWAP', tradeId: String(tradeId), ts: String(base), px: '100', sz: '1', side: 'buy' })
